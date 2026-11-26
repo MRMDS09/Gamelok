@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, BackHandler, Image, Modal, Pressable, SafeAreaView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
-import Svg, { Circle, Defs, Line, RadialGradient, Rect, Stop } from 'react-native-svg';
+import { Alert, Animated, BackHandler, Image, Modal, Platform, Pressable, SafeAreaView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
+import Svg, { Circle, Defs, G, Line, RadialGradient, Rect, Stop, Use } from 'react-native-svg';
+import { EdgeSkinDefinitions } from './EdgeSkins';
 import { useAudioManager } from './AudioManager';
 import {
   BoardEdge,
@@ -29,11 +30,53 @@ export interface GameState {
   endedEarly: boolean;
   moveCount: number;
   boxesCompletedLastMove: number;
+  lastMove: { edgeId: string; playerIndex: number } | null;
 }
 
 // --- Constants (الثوابت) ---
 const BOARD_TOUCH_PADDING = 14;
 const RESULT_DELAY = 1000;
+const BOX_FLASH_DURATION = 250;
+
+function BoxClosureFlash({ x, y, size, color, paused }: {
+  x: number; y: number; size: number; color: string; paused: boolean;
+}) {
+  const [visible, setVisible] = useState(!paused);
+  const [opacity] = useState(() => new Animated.Value(0.5));
+
+  useEffect(() => {
+    if (!visible) return;
+    if (paused) {
+      setVisible(false);
+      return;
+    }
+
+    opacity.setValue(0.5);
+    const animation = Animated.timing(opacity, {
+      toValue: 0,
+      duration: BOX_FLASH_DURATION,
+      useNativeDriver: Platform.OS !== 'web',
+      isInteraction: false,
+    });
+    animation.start(({ finished }) => {
+      if (finished) setVisible(false);
+    });
+    return () => animation.stop();
+  }, [opacity, paused, visible]);
+
+  if (!visible || paused) return null;
+  return (
+    <Animated.View pointerEvents="none" style={{
+      position: 'absolute',
+      left: x,
+      top: y,
+      width: size,
+      height: size,
+      backgroundColor: color,
+      opacity,
+    }} />
+  );
+}
 
 type LineState = number | false | null;
 
@@ -220,6 +263,7 @@ export const Game: React.FC<GameProps> = ({
       endedEarly: false,
       moveCount: 0,
       boxesCompletedLastMove: 0,
+      lastMove: null,
     };
   }, [boardMode, opponentMode, player1CharacterId, player2CharacterId, startingPlayer]);
 
@@ -234,13 +278,10 @@ export const Game: React.FC<GameProps> = ({
   const pausedRef = useRef(paused);
   const gameEndNotifiedRef = useRef(false);
   const onGameEndRef = useRef(onGameEnd);
-  const playBoxCompleteSoundRef = useRef(playBoxCompleteSound);
   const playGameOverSoundRef = useRef(playGameOverSound);
 
-  gameStateRef.current = gameState;
   pausedRef.current = paused || leaveConfirmationOpen;
   onGameEndRef.current = onGameEnd;
-  playBoxCompleteSoundRef.current = playBoxCompleteSound;
   playGameOverSoundRef.current = playGameOverSound;
 
   const cancelPendingTimers = useCallback(() => {
@@ -255,77 +296,74 @@ export const Game: React.FC<GameProps> = ({
   }, []);
 
   // --- Game Logic (منطق اللعبة) ---
-  const handleLinePress = useCallback((type: 'h' | 'v', row: number, col: number) => {
-    const latestState = gameStateRef.current;
-    const line = type === 'h'
-      ? latestState.horizontalLines[row]?.[col]
-      : latestState.verticalLines[row]?.[col];
-    if (pausedRef.current || latestState.gameOver || line !== false) return;
+  const handleLinePress = useCallback(({ type, row, col, key }: BoardEdge, fromCpu: boolean) => {
+    const previous = gameStateRef.current;
+    if (pausedRef.current || previous.gameOver) return;
+    if (opponentMode === 'cpu' && (previous.currentPlayer === 1) !== fromCpu) return;
 
-    playClickSound();
-    setGameState((previous) => {
-      if (pausedRef.current || previous.gameOver) return previous;
-      const previousLine = type === 'h'
-        ? previous.horizontalLines[row]?.[col]
-        : previous.verticalLines[row]?.[col];
-      if (previousLine !== false) return previous;
+    const line = type === 'h' ? previous.horizontalLines[row]?.[col] : previous.verticalLines[row]?.[col];
+    if (line !== false) return;
 
-      const newHorizontalLines = previous.horizontalLines.map((lineRow) => [...lineRow]);
-      const newVerticalLines = previous.verticalLines.map((lineRow) => [...lineRow]);
-      const newBoxes = previous.boxes.map((boxRow) => [...boxRow]);
-      const newPlayers = previous.players.map((player) => ({ ...player }));
+    const newHorizontalLines = previous.horizontalLines.map((lineRow) => [...lineRow]);
+    const newVerticalLines = previous.verticalLines.map((lineRow) => [...lineRow]);
+    const newBoxes = previous.boxes.map((boxRow) => [...boxRow]);
+    const newPlayers = previous.players.map((player) => ({ ...player }));
 
-      if (type === 'h') newHorizontalLines[row][col] = previous.currentPlayer;
-      else newVerticalLines[row][col] = previous.currentPlayer;
+    if (type === 'h') newHorizontalLines[row][col] = previous.currentPlayer;
+    else newVerticalLines[row][col] = previous.currentPlayer;
 
-      let boxesCompleted = 0;
-      for (let boxRow = 0; boxRow < boardMode.rows; boxRow++) {
-        for (let boxColumn = 0; boxColumn < boardMode.columns; boxColumn++) {
-          if (!isPlayableBox(boardMode, boxRow, boxColumn)) continue;
-          if (
-            newBoxes[boxRow][boxColumn] === null
-            && isDrawnLine(newHorizontalLines[boxRow][boxColumn])
-            && isDrawnLine(newHorizontalLines[boxRow + 1][boxColumn])
-            && isDrawnLine(newVerticalLines[boxRow][boxColumn])
-            && isDrawnLine(newVerticalLines[boxRow][boxColumn + 1])
-          ) {
-            newBoxes[boxRow][boxColumn] = previous.currentPlayer;
-            boxesCompleted++;
-          }
+    let boxesCompleted = 0;
+    for (let boxRow = 0; boxRow < boardMode.rows; boxRow++) {
+      for (let boxColumn = 0; boxColumn < boardMode.columns; boxColumn++) {
+        if (!isPlayableBox(boardMode, boxRow, boxColumn)) continue;
+        if (
+          newBoxes[boxRow][boxColumn] === null
+          && isDrawnLine(newHorizontalLines[boxRow][boxColumn])
+          && isDrawnLine(newHorizontalLines[boxRow + 1][boxColumn])
+          && isDrawnLine(newVerticalLines[boxRow][boxColumn])
+          && isDrawnLine(newVerticalLines[boxRow][boxColumn + 1])
+        ) {
+          newBoxes[boxRow][boxColumn] = previous.currentPlayer;
+          boxesCompleted++;
         }
       }
+    }
 
-      let nextPlayer = previous.currentPlayer;
-      if (boxesCompleted > 0) {
-        newPlayers[previous.currentPlayer].score += boxesCompleted;
-      } else {
-        nextPlayer = (previous.currentPlayer + 1) % previous.players.length;
-      }
+    let nextPlayer = previous.currentPlayer;
+    if (boxesCompleted > 0) {
+      newPlayers[previous.currentPlayer].score += boxesCompleted;
+    } else {
+      nextPlayer = (previous.currentPlayer + 1) % previous.players.length;
+    }
 
-      const completedBoxes = newPlayers.reduce((total, player) => total + player.score, 0);
-      const remainingBoxes = boardMode.boxCount - completedBoxes;
-      const scoreDifference = Math.abs(newPlayers[0].score - newPlayers[1].score);
-      const fullBoardComplete = completedBoxes === boardMode.boxCount;
-      const endedEarly = boxesCompleted > 0
-        && !fullBoardComplete
-        && scoreDifference > remainingBoxes;
+    const completedBoxes = newPlayers.reduce((total, player) => total + player.score, 0);
+    const remainingBoxes = boardMode.boxCount - completedBoxes;
+    const scoreDifference = Math.abs(newPlayers[0].score - newPlayers[1].score);
+    const fullBoardComplete = completedBoxes === boardMode.boxCount;
+    const endedEarly = boxesCompleted > 0
+      && !fullBoardComplete
+      && scoreDifference > remainingBoxes;
 
-      return {
-        ...previous,
-        players: newPlayers,
-        currentPlayer: nextPlayer,
-        horizontalLines: newHorizontalLines,
-        verticalLines: newVerticalLines,
-        boxes: newBoxes,
-        gameOver: fullBoardComplete || endedEarly,
-        endedEarly,
-        moveCount: previous.moveCount + 1,
-        boxesCompletedLastMove: boxesCompleted,
-      };
-    });
-  }, [boardMode, playClickSound]);
+    const nextState: GameState = {
+      ...previous,
+      players: newPlayers,
+      currentPlayer: nextPlayer,
+      horizontalLines: newHorizontalLines,
+      verticalLines: newVerticalLines,
+      boxes: newBoxes,
+      gameOver: fullBoardComplete || endedEarly,
+      endedEarly,
+      moveCount: previous.moveCount + 1,
+      boxesCompletedLastMove: boxesCompleted,
+      lastMove: { edgeId: key, playerIndex: previous.currentPlayer },
+    };
+    gameStateRef.current = nextState;
+    setGameState(nextState);
+    playClickSound();
+    if (boxesCompleted > 0) playBoxCompleteSound();
+  }, [boardMode, opponentMode, playBoxCompleteSound, playClickSound]);
 
-  moveHandlerRef.current = (edge) => handleLinePress(edge.type, edge.row, edge.col);
+  moveHandlerRef.current = (edge) => handleLinePress(edge, true);
 
   const humanInputLocked = paused || leaveConfirmationOpen || gameState.gameOver
     || (opponentMode === 'cpu' && gameState.currentPlayer === 1)
@@ -335,22 +373,17 @@ export const Game: React.FC<GameProps> = ({
   const handleBoardTouch = (event: any) => {
     if (pausedRef.current || humanInputLocked) return;
     const { locationX, locationY } = event.nativeEvent;
+    if (!Number.isFinite(locationX) || !Number.isFinite(locationY)) return;
     const hit = findBoardEdge(locationX, locationY, boardEdges, EDGE_HIT_RADIUS);
     const alreadySelected = hit.edge && isEdgeSelected(
       hit.edge,
-      gameState.horizontalLines,
-      gameState.verticalLines,
+      gameStateRef.current.horizontalLines,
+      gameStateRef.current.verticalLines,
     );
     if (hit.edge && !alreadySelected) {
-      handleLinePress(hit.edge.type, hit.edge.row, hit.edge.col);
+      handleLinePress(hit.edge, false);
     }
   };
-
-  useEffect(() => {
-    if (gameState.boxesCompletedLastMove > 0) {
-      playBoxCompleteSoundRef.current();
-    }
-  }, [gameState.boxesCompletedLastMove, gameState.moveCount]);
 
   useEffect(() => {
     if (!gameState.gameOver || gameEndNotifiedRef.current) return;
@@ -392,11 +425,13 @@ export const Game: React.FC<GameProps> = ({
       if (edge) {
         moveHandlerRef.current(edge);
       } else {
-        setGameState((previous) => previous.gameOver ? previous : {
-          ...previous,
+        const finishedState = {
+          ...latestState,
           gameOver: true,
           endedEarly: false,
-        });
+        };
+        gameStateRef.current = finishedState;
+        setGameState(finishedState);
       }
       setIsCpuThinking(false);
     }, delay);
@@ -431,7 +466,9 @@ export const Game: React.FC<GameProps> = ({
     cancelPendingTimers();
     gameEndNotifiedRef.current = false;
     setIsCpuThinking(false);
-    setGameState(createInitialState());
+    const initialState = createInitialState();
+    gameStateRef.current = initialState;
+    setGameState(initialState);
   };
 
   const leaveGame = useCallback(() => {
@@ -488,6 +525,11 @@ export const Game: React.FC<GameProps> = ({
       return;
     }
 
+    if (Platform.OS === 'web') {
+      if (globalThis.confirm('بدء لعبة جديدة؟ سيتم حذف تقدم المباراة الحالية.')) resetGame();
+      return;
+    }
+
     Alert.alert(
       'بدء لعبة جديدة',
       'سيتم حذف تقدم المباراة الحالية.',
@@ -526,33 +568,9 @@ export const Game: React.FC<GameProps> = ({
       });
     }
   }));
-  const selectedEdges: { id: string; x: number; y: number; horizontal: boolean; color: string }[] = [];
-  gameState.horizontalLines.forEach((row, r) => row.forEach((drawn, c) => {
-    if (isDrawnLine(drawn)) selectedEdges.push({
-      id: `h-${r}-${c}`, x: BOARD_INSET + c * cellSize,
-      y: BOARD_INSET + r * cellSize, horizontal: true, color: gameState.players[drawn].color,
-    });
-  }));
-  gameState.verticalLines.forEach((row, r) => row.forEach((drawn, c) => {
-    if (isDrawnLine(drawn)) selectedEdges.push({
-      id: `v-${r}-${c}`, x: BOARD_INSET + c * cellSize,
-      y: BOARD_INSET + r * cellSize, horizontal: false, color: gameState.players[drawn].color,
-    });
-  }));
-  const renderSelectedEdge = (edge: typeof selectedEdges[number], thickness: number, glow: boolean) => (
-    <Rect
-      key={`${edge.id}-${glow ? 'glow' : 'fill'}`}
-      pointerEvents="none"
-      x={edge.x - thickness / 2}
-      y={edge.y - thickness / 2}
-      width={edge.horizontal ? cellSize + thickness : thickness}
-      height={edge.horizontal ? thickness : cellSize + thickness}
-      rx={thickness / 2}
-      ry={thickness / 2}
-      fill={edge.color}
-      opacity={glow ? 0.18 : 1}
-    />
-  );
+  const skinInset = dotRadius * 0.8;
+  const skinLength = Math.max(0, cellSize - 2 * skinInset);
+  const flashInset = lineThickness / 2;
   const isCpuTurn = opponentMode === 'cpu' && gameState.currentPlayer === 1;
   const boardSummary = opponentMode === 'cpu'
     ? `${boardMode.name} · ${boardMode.boxCount} مربع · ${CPU_DIFFICULTY_LABELS[cpuDifficulty]}`
@@ -567,8 +585,8 @@ export const Game: React.FC<GameProps> = ({
     }}>
       {/* لوحة اللعب */}
       <View style={[styles.boardArea, { width: boardWidth + BOARD_TOUCH_PADDING * 2 }]}>
-      {cellSize > 0 && (
         <View style={[styles.boardContainer, {
+          display: cellSize > 0 ? 'flex' : 'none',
           width: boardWidth + BOARD_TOUCH_PADDING * 2,
           height: boardHeight + BOARD_TOUCH_PADDING * 2,
           padding: BOARD_TOUCH_PADDING,
@@ -579,6 +597,7 @@ export const Game: React.FC<GameProps> = ({
           >
           <Svg pointerEvents="none" width={boardWidth} height={boardHeight} style={styles.boardSvg}>
           <Defs>
+            {skinLength > 0 && <EdgeSkinDefinitions length={skinLength} thickness={lineThickness} />}
             {completedSquareGradients.map((gradient, playerIndex) => (
               <RadialGradient
                 key={`completed-square-gradient-${playerIndex}`}
@@ -635,7 +654,7 @@ export const Game: React.FC<GameProps> = ({
             />
           ))}
 
-          {/* Unselected edges sit below the colored glow and the dots. */}
+          {/* Unselected edges sit below the skins and the dots. */}
           {gameState.horizontalLines.map((row, r) => {
             return row.map((drawn, c) => {
               return drawn === false ? (
@@ -671,22 +690,44 @@ export const Game: React.FC<GameProps> = ({
               ) : null;
             });
           })}
-          {selectedEdges.map(edge => renderSelectedEdge(edge, lineThickness + 6, true))}
-          {selectedEdges.map(edge => renderSelectedEdge(edge, lineThickness, false))}
+          {skinLength > 0 && boardEdges.map(({ type, key, row, col, startX, startY }) => {
+            const owner = (type === 'h' ? gameState.horizontalLines : gameState.verticalLines)[row][col];
+            if (!isDrawnLine(owner)) return null;
+            return (
+              <G key={key} transform={`translate(${startX} ${startY}) rotate(${type === 'v' ? 90 : 0})`}>
+                {key === gameState.lastMove?.edgeId && (
+                  <Rect x={skinInset - 1.5} y={-lineThickness / 2 - 1.5}
+                    width={skinLength + 3} height={lineThickness + 3} rx={2}
+                    fill="none" stroke={COLORS.text} strokeWidth={1.25} />
+                )}
+                <Use href={`#skin-${gameState.players[owner].characterId}`} x={skinInset} y={-lineThickness / 2} />
+              </G>
+            );
+          })}
 
           {/* رسم النقاط */}
           {dots.map(dot => (
             <Circle key={dot.id} pointerEvents="none" cx={dot.cx} cy={dot.cy} r={dotRadius} fill={COLORS.text} />
           ))}
         </Svg>
+          {completedSquares.map((square) => (
+            <BoxClosureFlash
+              key={`${gameSessionRef.current}-${square.id}`}
+              x={BOARD_INSET + square.col * cellSize + flashInset}
+              y={BOARD_INSET + square.row * cellSize + flashInset}
+              size={Math.max(0, cellSize - flashInset * 2)}
+              color={completedSquareGradients[square.playerIndex].edge}
+              paused={paused || leaveConfirmationOpen}
+            />
+          ))}
           <Pressable
+            {...(Platform.OS === 'web' ? { delayPressIn: 0 } : {})}
             onPressIn={handleBoardTouch}
             disabled={humanInputLocked}
             style={[styles.boardTouchOverlay, { width: boardWidth, height: boardHeight }]}
           />
           </View>
         </View>
-      )}
       </View>
 
       <View style={[styles.sidePanel, { width: sidePanelWidth, gap: controlGap, padding: panelPadding }]}>

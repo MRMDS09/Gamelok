@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="44" viewBox="0 0 640 44">
+<defs><linearGradient id="granite" x2="0" y2="1"><stop stop-color="#b79982"/><stop offset=".32" stop-color="#897566"/><stop offset=".64" stop-color="#705e56"/><stop offset="1" stop-color="#443b38"/></linearGradient><clipPath id="body"><rect width="640" height="44" rx="3"/></clipPath></defs>
+<g clip-path="url(#body)"><rect width="640" height="44" fill="url(#granite)"/>
+<path d="M0 3h153l-13 8-114 5z M166 4h144l-42 8-97 4z M323 3h149l-29 9-114 4z M487 3h150l-41 8-84 6z" fill="#d1b49a" opacity=".65"/>
+<path d="M0 37l96-8 42 5-8 10H0z M165 37l102-12 33 9-6 10H164z M321 35l78-8 64 8-5 9H321z M482 35l95-7 63 6v10H482z" fill="#514440"/>
+<path d="M155 -2l-11 16 9 10-15 22 M315 -2l-11 19 9 9-12 20 M476 -2l-12 15 9 11-12 22" fill="none" stroke="#392b37" stroke-width="8"/>
+<path d="M158 0l-11 14 9 10 M318 0l-11 17 9 9 M479 0l-12 13 9 11" fill="none" stroke="#cfb399" stroke-width="2"/>
+<path d="M0 0h30l-9 44H0z M611 0h29v44h-38z" fill="#633461"/><path d="M30 0l-9 44 M611 0l-9 44" stroke="#c29969" stroke-width="4"/></g>
+</svg>

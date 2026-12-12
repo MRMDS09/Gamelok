@@ -6,11 +6,14 @@ const React = require('react');
 const ts = require('typescript');
 
 // Render the real components with native surfaces replaced by element tags.
-// AppContent only needs state/ref hooks here; game timers are tested in the browser.
+// Keep effects and timers outside the component tests.
 function harness() {
   const slots = [];
   let cursor = 0;
   const react = { ...React,
+    useCallback: (callback) => callback,
+    useEffect() {},
+    useMemo: (calculate) => calculate(),
     useState(initial) {
       const index = cursor++;
       if (!(index in slots)) slots[index] = typeof initial === 'function' ? initial() : initial;
@@ -27,6 +30,7 @@ function harness() {
     useWindowDimensions: () => ({ width: 568, height: 320 }),
   }, { get: (target, key) => target[key] ?? key });
   const leaves = {
+    './AudioManager': { useAudioManager: () => ({ playClickSound() {}, playBoxCompleteSound() {} }) },
     './components/AudioManager': { AudioManagerProvider: 'AudioManagerProvider', useAudioManager: () => ({ previewClickSound() {}, updateSettings() {} }) },
     './components/Game': { Game: 'Game' },
     './components/GameResultScreen': { GameResultScreen: 'GameResultScreen' },
@@ -47,7 +51,10 @@ function harness() {
     const localRequire = (name) => {
       if (name === 'react') return react;
       if (name === 'react-native') return native;
-      if (name === 'react-native-svg') return { __esModule: true, default: 'Svg', Path: 'Path' };
+      if (name === 'react-native-svg') return {
+        __esModule: true, default: 'Svg', Path: 'Path', Circle: 'Circle', Defs: 'Defs',
+        Image: 'SvgImage', Line: 'Line', RadialGradient: 'RadialGradient', Rect: 'Rect', Stop: 'Stop',
+      };
       if (name === 'expo-status-bar') return { StatusBar: 'StatusBar' };
       if (name.endsWith('.png')) return name;
       if (leaves[name]) return leaves[name];
@@ -85,6 +92,46 @@ test('both assignments keep character identity, central colors and opponent role
       assert.equal(players[1].name, mode === 'cpu' ? 'الهاتف' : 'اللاعب 2');
       assert.ok(players.every((p) => p.score === 0 && p.color === CHARACTERS[p.characterId].color));
     }
+  }
+});
+
+test('board strokes follow the character on horizontal and vertical moves, even when players swap', () => {
+  for (const player1 of ['sikouk', 'bouhajra']) {
+    const { load, render } = harness();
+    const { Game } = load('components/Game.tsx');
+    const { getBoardMode } = load('components/BoardModes.ts');
+    const { CHARACTERS, selectPlayer1Character } = load('components/Characters.ts');
+    const { COLORS } = load('components/theme.ts');
+    const { player2 } = selectPlayer1Character(player1);
+    const boardMode = getBoardMode('quick');
+    const props = {
+      player1CharacterId: player1, player2CharacterId: player2,
+      boardMode, opponentMode: 'local', cpuDifficulty: 'balanced', startingPlayer: 'player1',
+    };
+    const renderGame = () => render(Game, props);
+    const boardLines = (tree) => nodes(tree).filter((node) => node.type === 'Line');
+    const move = (edge) => {
+      find(renderGame(), 'Pressable').props.onPressIn({ nativeEvent: {
+        locationX: (edge.x1 + edge.x2) / 2,
+        locationY: (edge.y1 + edge.y2) / 2,
+      } });
+    };
+    const sameEdge = (first, second) => ['x1', 'y1', 'x2', 'y2'].every((key) => first[key] === second[key]);
+
+    find(renderGame(), 'View').props.onLayout({ nativeEvent: { layout: { width: 568, height: 320 } } });
+    const initialLines = boardLines(renderGame());
+    assert.equal(initialLines.length, boardMode.edgeCount);
+    assert.ok(initialLines.every((node) => node.props.stroke === COLORS.neutralLine));
+    const horizontal = initialLines.find(({ props: edge }) => edge.y1 === edge.y2).props;
+    const vertical = initialLines.find(({ props: edge }) => edge.x1 === edge.x2).props;
+
+    move(horizontal);
+    move(vertical);
+
+    const lines = boardLines(renderGame()).map((node) => node.props);
+    assert.deepEqual(lines.filter((edge) => sameEdge(edge, horizontal)).map((edge) => edge.stroke), [CHARACTERS[player1].color]);
+    assert.deepEqual(lines.filter((edge) => sameEdge(edge, vertical)).map((edge) => edge.stroke), [COLORS.text, CHARACTERS[player2].color]);
+    assert.equal(lines.filter((edge) => edge.stroke === COLORS.neutralLine).length, boardMode.edgeCount - 2);
   }
 });
 

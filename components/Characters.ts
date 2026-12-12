@@ -8,6 +8,7 @@ export interface Character {
   readonly color: string;
   readonly cardImage: ImageSourcePropType;
   readonly faceImage: ImageSourcePropType;
+  readonly symbolImage: ImageSourcePropType;
 }
 
 export interface CharacterSelection {
@@ -23,6 +24,7 @@ export const CHARACTERS: Readonly<Record<CharacterId, Character>> = {
     color: '#0F766E',
     cardImage: require('../caracter/hero1.png'),
     faceImage: require('../caracter/hero1_face.png'),
+    symbolImage: require('../code caracter/sikouk-zlafa-lapel.png'),
   },
   bouhajra: {
     id: 'bouhajra',
@@ -30,6 +32,7 @@ export const CHARACTERS: Readonly<Record<CharacterId, Character>> = {
     color: '#7C3AED',
     cardImage: require('../caracter/hero2.png'),
     faceImage: require('../caracter/hero2_face.png'),
+    symbolImage: require('../code caracter/bouhajra-granite-brain-vertical.png'),
   },
 };
 

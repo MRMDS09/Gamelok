@@ -15,15 +15,15 @@ export function EdgeSkinDefinitions({ length, thickness }: { length: number; thi
   return (
     <>
       <LinearGradient id="cloth" x1="0%" y1="0%" x2="15%" y2="100%">
-        <Stop offset="0" stopColor="#345454" /><Stop offset=".47" stopColor="#183837" /><Stop offset="1" stopColor="#102927" />
+        <Stop offset="0" stopColor="#345454" /><Stop offset={0.47} stopColor="#183837" /><Stop offset="1" stopColor="#102927" />
       </LinearGradient>
       <LinearGradient id="copper" x1="0%" x2="100%" y1="0%" y2="0%">
-        <Stop offset="0" stopColor="#94573e" /><Stop offset=".35" stopColor="#ddac80" />
-        <Stop offset=".62" stopColor="#b57553" /><Stop offset="1" stopColor="#89513d" />
+        <Stop offset="0" stopColor="#94573e" /><Stop offset={0.35} stopColor="#ddac80" />
+        <Stop offset={0.62} stopColor="#b57553" /><Stop offset="1" stopColor="#89513d" />
       </LinearGradient>
       <LinearGradient id="granite" x1="0%" x2="0%" y1="0%" y2="100%">
-        <Stop offset="0" stopColor="#b79982" /><Stop offset=".32" stopColor="#897566" />
-        <Stop offset=".64" stopColor="#705e56" /><Stop offset="1" stopColor="#443b38" />
+        <Stop offset="0" stopColor="#b79982" /><Stop offset={0.32} stopColor="#897566" />
+        <Stop offset={0.64} stopColor="#705e56" /><Stop offset="1" stopColor="#443b38" />
       </LinearGradient>
       <ClipPath id="skin-clip"><Rect width={width} height={HEIGHT} rx={3} /></ClipPath>
       <G id="copper-corner">

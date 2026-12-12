@@ -14,7 +14,7 @@ function loadModule(relativePath, storage) {
   const localRequire = (name) => {
     if (name === '@react-native-async-storage/async-storage') return storage;
     if (name === '../components/Characters') return loadModule('components/Characters.ts', storage);
-    if (name.startsWith('../caracter/') && name.endsWith('.png')) return name;
+    if ((name.startsWith('../caracter/') || name.startsWith('../code caracter/')) && name.endsWith('.png')) return name;
     throw new Error(`Unexpected runtime dependency: ${name}`);
   };
   new Function('require', 'module', 'exports', source)(localRequire, module, module.exports);

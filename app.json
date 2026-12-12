@@ -16,7 +16,15 @@
       "supportsTablet": true
     },
     "android": {
-      "package": "com.dotsandboxes.game"
+      "package": "com.dotsandboxes.game",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#111827"
+      },
+      "permissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS"
+      ]
     },
     "web": {
       "bundler": "metro"
@@ -24,6 +32,11 @@
     "plugins": [
       "expo-audio",
       "./plugins/withImmersiveAndroid"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "bbd15a0f-2c68-46d5-8f51-73ae6cca06f4"
+      }
+    }
   }
 }

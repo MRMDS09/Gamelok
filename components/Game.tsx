@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Animated, BackHandler, Image, Modal, Platform, Pressable, SafeAreaView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
-import Svg, { Circle, Defs, G, Line, RadialGradient, Rect, Stop, Use } from 'react-native-svg';
-import { EdgeSkinDefinitions } from './EdgeSkins';
+import Svg, { Circle, Defs, Image as SvgImage, Line, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { useAudioManager } from './AudioManager';
 import {
   BoardEdge,
@@ -568,8 +567,6 @@ export const Game: React.FC<GameProps> = ({
       });
     }
   }));
-  const skinInset = dotRadius * 0.8;
-  const skinLength = Math.max(0, cellSize - 2 * skinInset);
   const flashInset = lineThickness / 2;
   const isCpuTurn = opponentMode === 'cpu' && gameState.currentPlayer === 1;
   const boardSummary = opponentMode === 'cpu'
@@ -597,7 +594,6 @@ export const Game: React.FC<GameProps> = ({
           >
           <Svg pointerEvents="none" width={boardWidth} height={boardHeight} style={styles.boardSvg}>
           <Defs>
-            {skinLength > 0 && <EdgeSkinDefinitions length={skinLength} thickness={lineThickness} />}
             {completedSquareGradients.map((gradient, playerIndex) => (
               <RadialGradient
                 key={`completed-square-gradient-${playerIndex}`}
@@ -634,7 +630,7 @@ export const Game: React.FC<GameProps> = ({
               width={cellSize}
               height={cellSize}
               fill={`url(#completed-square-gradient-${square.playerIndex})`}
-              fillOpacity={1}
+              fillOpacity={0.45}
             />
           ))}
 
@@ -654,54 +650,33 @@ export const Game: React.FC<GameProps> = ({
             />
           ))}
 
-          {/* Unselected edges sit below the skins and the dots. */}
-          {gameState.horizontalLines.map((row, r) => {
-            return row.map((drawn, c) => {
-              return drawn === false ? (
-                <Line
-                  key={`h-${r}-${c}`}
-                  pointerEvents="none"
-                  x1={BOARD_INSET + c * cellSize}
-                  y1={BOARD_INSET + r * cellSize}
-                  x2={BOARD_INSET + (c + 1) * cellSize}
-                  y2={BOARD_INSET + r * cellSize}
-                  stroke={COLORS.neutralLine}
-                  strokeWidth={lineThickness}
-                  strokeLinecap="round"
-                />
-              ) : null;
-            });
-          })}
-
-          {gameState.verticalLines.map((row, r) => {
-            return row.map((drawn, c) => {
-              return drawn === false ? (
-                <Line
-                  key={`v-${r}-${c}`}
-                  pointerEvents="none"
-                  x1={BOARD_INSET + c * cellSize}
-                  y1={BOARD_INSET + r * cellSize}
-                  x2={BOARD_INSET + c * cellSize}
-                  y2={BOARD_INSET + (r + 1) * cellSize}
-                  stroke={COLORS.neutralLine}
-                  strokeWidth={lineThickness}
-                  strokeLinecap="round"
-                />
-              ) : null;
-            });
-          })}
-          {skinLength > 0 && boardEdges.map(({ type, key, row, col, startX, startY }) => {
+          {completedSquares.map(({ id, row, col, playerIndex }) => (
+            <SvgImage
+              key={`${id}-symbol`}
+              href={CHARACTERS[gameState.players[playerIndex].characterId].symbolImage}
+              x={BOARD_INSET + (col + 0.2) * cellSize}
+              y={BOARD_INSET + (row + 0.2) * cellSize}
+              width={cellSize * 0.6}
+              height={cellSize * 0.6}
+              preserveAspectRatio="xMidYMid meet"
+            />
+          ))}
+          {boardEdges.map(({ type, key, row, col, startX, startY, endX, endY }) => {
             const owner = (type === 'h' ? gameState.horizontalLines : gameState.verticalLines)[row][col];
-            if (!isDrawnLine(owner)) return null;
+            const color = isDrawnLine(owner) ? gameState.players[owner].color : COLORS.neutralLine;
+            const coordinates = { x1: startX, y1: startY, x2: endX, y2: endY };
             return (
-              <G key={key} transform={`translate(${startX} ${startY}) rotate(${type === 'v' ? 90 : 0})`}>
+              <React.Fragment key={key}>
                 {key === gameState.lastMove?.edgeId && (
-                  <Rect x={skinInset - 1.5} y={-lineThickness / 2 - 1.5}
-                    width={skinLength + 3} height={lineThickness + 3} rx={2}
-                    fill="none" stroke={COLORS.text} strokeWidth={1.25} />
+                  <Line
+                    {...coordinates}
+                    stroke={COLORS.text}
+                    strokeWidth={lineThickness + 3}
+                    strokeLinecap="round"
+                  />
                 )}
-                <Use href={`#skin-${gameState.players[owner].characterId}`} x={skinInset} y={-lineThickness / 2} />
-              </G>
+                <Line {...coordinates} stroke={color} strokeWidth={lineThickness} strokeLinecap="round" />
+              </React.Fragment>
             );
           })}
 
@@ -759,7 +734,10 @@ export const Game: React.FC<GameProps> = ({
                 </View>
                 <View style={styles.scoreInfo}>
                   <Text style={[styles.playerScore, compactControls && styles.compactScore]}>{player.score}</Text>
-                  <Text style={styles.scoreLabel}>نقطة</Text>
+                  <View style={styles.scoreCaption}>
+                    <Image source={character.symbolImage} style={styles.scoreSymbol} resizeMode="contain" accessible={false} />
+                    <Text style={styles.scoreLabel}>نقطة</Text>
+                  </View>
                 </View>
               </View>
             );
@@ -947,6 +925,8 @@ const styles = StyleSheet.create({
   playerRole: { fontSize: 12, lineHeight: 17, color: COLORS.mutedText, writingDirection: 'rtl' },
   playerStatus: { fontSize: 11, lineHeight: 16, color: COLORS.text, writingDirection: 'rtl' },
   scoreInfo: { minWidth: 30, alignItems: 'center' },
+  scoreCaption: { flexDirection: 'row-reverse', alignItems: 'center', gap: 3 },
+  scoreSymbol: { width: 16, height: 16 },
   scoreLabel: { fontSize: 11, lineHeight: 15, color: COLORS.mutedText, writingDirection: 'rtl' },
   compactScore: { fontSize: 26, lineHeight: 31 },
   boardContainer: {
